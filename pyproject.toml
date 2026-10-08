@@ -1,0 +1,17 @@
+[project]
+name = "ncert-tutor"
+version = "0.1.0"
+description = "Voice tutor for Class 7 NCERT chapters, running on a ChatGPT (Codex) subscription"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+    "pymupdf>=1.24",
+    "numpy>=2.0",
+    "tiktoken>=0.8",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = ["playwright>=1.47"]

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tara · NCERT voice tutor</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Tara <span>your NCERT voice tutor</span></h1>
+  </header>
+  <main>
+    <section class="setup">
+      <label>Chapter <select id="chapter"></select></label>
+      <label>Your name <input id="name" placeholder="e.g. Aarav" maxlength="40" autocomplete="off"></label>
+      <label>Voice <select id="voice"></select></label>
+      <div class="buttons">
+        <button id="start">Start lesson</button>
+        <button id="stop" class="secondary" hidden>End lesson</button>
+      </div>
+      <p id="status" class="status">Pick a chapter and press Start. Headphones help Tara hear you clearly.</p>
+    </section>
+    <section class="lesson">
+      <div class="talk" id="talk" aria-live="polite"></div>
+      <aside class="path">
+        <h2>Lesson path</h2>
+        <ol id="path"></ol>
+        <p class="legend"><span class="chip current">now</span> <span class="chip done">done</span> <span class="chip early">answered early</span> <span class="chip skipped">skipped</span></p>
+        <details>
+          <summary>Tutor notes (for testing)</summary>
+          <ol id="notes" class="notes"></ol>
+        </details>
+      </aside>
+    </section>
+  </main>
+  <audio id="tutor-audio" autoplay></audio>
+  <script src="/static/app.js"></script>
+</body>
+</html>
