@@ -2,6 +2,13 @@
 // and relaying finished turns to the local server's lesson tracker.
 const $ = (id) => document.getElementById(id);
 let pc = null, dc = null, mic = null, sessionId = null, pendingNotes = [], chapters = [];
+// Turns go to the lesson tracker one at a time, in the order they finished, so a slow
+// request can never let Tara's answer be scored before the question it answers.
+let trackQueue = Promise.resolve();
+// Tracker notes arrive just after Tara finishes a turn. Sending them while she waits for the
+// student makes her speak again unprompted, so they are held until the student starts talking
+// and reach her before her next reply.
+let heldNotes = [];
 const bubbles = new Map();
 
 function setStatus(text, kind = "") {
@@ -44,6 +51,25 @@ function bubble(id, role) {
 
 function scrollTalk() { $("talk").scrollTop = $("talk").scrollHeight; }
 
+// The voice model sometimes hands a question off to the app ("let me check that") instead of
+// answering, the way Codex's voice mode hands work to its coding agent. Tara has no one to hand
+// off to, so the reply tells her to answer it herself from general knowledge.
+const ANSWER_YOURSELF =
+  "No one else will answer this. Answer the student's question yourself now, as Tara. If today's " +
+  "chapter covers it, answer from the chapter, using its names and facts. If not, use your own general " +
+  "knowledge, correctly and simply, in one to three sentences, and say honestly if you are unsure or it " +
+  "is recent news. Then return to the lesson with a question.";
+
+function answerHandoff(item) {
+  dc.send(JSON.stringify({
+    type: "delegation.context.append", delegation_item_id: item.id, channel: "speakable",
+    content: [{ type: "input_text", text: ANSWER_YOURSELF }],
+  }));
+  const li = document.createElement("li");
+  li.textContent = `[hand-off answered] ${(item.content || []).map((c) => c.text).join(" ")}`;
+  $("notes").append(li);
+}
+
 function sendNotes(notes) {
   for (const n of notes) {
     dc.send(JSON.stringify({ type: "session.context.append", channel: n.channel, content: [{ type: "input_text", text: n.text }] }));
@@ -62,7 +88,7 @@ async function track(role, text) {
   if (!r.ok) return;
   const data = await r.json();
   renderPath(data.ledger);
-  if (data.notes.length && dc?.readyState === "open") sendNotes(data.notes);
+  heldNotes.push(...data.notes);
 }
 
 function onEvent(e) {
@@ -72,6 +98,7 @@ function onEvent(e) {
       sendNotes(pendingNotes);
       break;
     case "turn.created": {
+      if (e.turn.role === "user" && heldNotes.length) { sendNotes(heldNotes); heldNotes = []; }
       const el = bubble(e.turn.id, e.turn.role);
       el.querySelector(".text").textContent = (e.turn.transcript || "").trimStart();
       scrollTalk();
@@ -88,9 +115,12 @@ function onEvent(e) {
       el.querySelector(".text").textContent = text;
       el.classList.remove("live");
       scrollTalk();
-      track(e.turn.role, text);
+      trackQueue = trackQueue.then(() => track(e.turn.role, text)).catch((err) => console.error(err));
       break;
     }
+    case "delegation.created":
+      if (e.item?.target === "client") answerHandoff(e.item);
+      break;
     case "error":
       setStatus(`Voice error: ${e.error?.message || JSON.stringify(e.error)}`, "error");
       break;
@@ -136,7 +166,7 @@ async function start() {
 
 function stop(resetStatus = true) {
   dc?.close(); pc?.close(); mic?.getTracks().forEach((t) => t.stop());
-  dc = pc = mic = null; sessionId = null;
+  dc = pc = mic = null; sessionId = null; heldNotes = [];
   $("tutor-audio").srcObject = null;
   $("start").disabled = false;
   $("stop").hidden = true;

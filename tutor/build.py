@@ -51,6 +51,9 @@ def _keep_span(span: dict) -> bool:
 
 
 def _norm(text: str) -> str:
+    # Ligature glyphs (fi, fl, ff...) often come out followed by a stray space ("ﬂ ame");
+    # rejoin them before NFKC turns the glyph into plain letters.
+    text = re.sub(r"([\ufb00-\ufb06])\s+(?=[a-z])", r"\1", text)
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text)).strip()
 
 
@@ -80,21 +83,34 @@ def extract_blocks(pdf_path: Path) -> list[tuple[str, bool]]:
     return blocks
 
 
-def split_steps(chapter: Chapter, blocks: list[tuple[str, bool]]) -> tuple[list[list[str]], list[str]]:
-    """Group blocks into the chapter's lesson steps and the wrap-up section."""
+def split_steps(chapter: Chapter, blocks: list[tuple[str, bool]]) -> tuple[list[list[tuple[str, bool]]], list[str]]:
+    """Group blocks into the chapter's lesson steps and the wrap-up section.
+
+    Each step is a list of (paragraph, use_for_matching). Recap paragraphs are kept for
+    Tara but not used for matching; a recap runs from its marker to the next heading or
+    all-capitals box title (such as "FASCINATING FACTS").
+    """
     anchors = [_norm(s.anchor).casefold() for s in chapter.steps[1:]]
     wrapup = _norm(chapter.wrapup_anchor).casefold()
-    steps: list[list[str]] = [[]]
+    recap_markers = tuple(m.casefold() for m in chapter.recap_markers)
+    steps: list[list[tuple[str, bool]]] = [[]]
     tail: list[str] = []
-    in_wrapup = False
-    for text, is_heading in blocks:
+    in_wrapup = in_recap = False
+    for text, is_heading in _split_at_markers(blocks, recap_markers):
         key = text.casefold()
         if is_heading and not in_wrapup:
             if key.startswith(wrapup):
                 in_wrapup = True
             elif len(steps) <= len(anchors) and key.startswith(anchors[len(steps) - 1]):
                 steps.append([])
-        (tail if in_wrapup else steps[-1]).append(text)
+        if is_heading or (text.isupper() and len(text) < 40):
+            in_recap = False
+        if recap_markers and key.startswith(recap_markers):
+            in_recap = True
+        if in_wrapup:
+            tail.append(text)
+        else:
+            steps[-1].append((text, not in_recap))
     if len(steps) != len(chapter.steps):
         found = len(steps) - 1
         raise RuntimeError(
@@ -104,6 +120,18 @@ def split_steps(chapter: Chapter, blocks: list[tuple[str, bool]]) -> tuple[list[
     if not tail:
         raise RuntimeError(f"{chapter.id}: wrap-up heading {chapter.wrapup_anchor!r} not found")
     return steps, tail
+
+
+def _split_at_markers(blocks: list[tuple[str, bool]], markers: tuple[str, ...]) -> list[tuple[str, bool]]:
+    """A recap can start mid-paragraph; split such blocks so the recap begins its own block."""
+    out = []
+    for text, is_heading in blocks:
+        cut = min((i for m in markers if (i := text.casefold().find(m)) > 0), default=-1)
+        if cut > 0:
+            out += [(text[:cut].strip(), is_heading), (text[cut:], False)]
+        else:
+            out.append((text, is_heading))
+    return out
 
 
 def chunk(paragraphs: list[str]) -> list[str]:
@@ -121,7 +149,7 @@ def chunk(paragraphs: list[str]) -> list[str]:
 def build(chapter: Chapter) -> dict:
     blocks = extract_blocks(download(chapter))
     steps, wrapup = split_steps(chapter, blocks)
-    chunks = [(i, c) for i, paras in enumerate(steps) for c in chunk(paras)]
+    chunks = [(i, c) for i, paras in enumerate(steps) for c in chunk([p for p, match in paras if match])]
     vectors = embed_many([c for _, c in chunks])
     return {
         "id": chapter.id,
@@ -130,7 +158,7 @@ def build(chapter: Chapter) -> dict:
         "book": chapter.book,
         "source_pdf": chapter.pdf_url,
         "embed_model": EMBED_MODEL,
-        "steps": [{"title": s.title, "text": "\n\n".join(paras)} for s, paras in zip(chapter.steps, steps)],
+        "steps": [{"title": s.title, "text": "\n\n".join(p for p, _ in paras)} for s, paras in zip(chapter.steps, steps)],
         "wrapup_text": "\n\n".join(wrapup),
         "chunks": [
             {"step": i, "text": c, "embedding": [round(float(x), 5) for x in v]}

@@ -26,6 +26,10 @@ class Chapter:
     steps: tuple[Step, ...]
     wrapup_anchor: str
     teaching_style: str
+    # Paragraphs starting with these phrases recap several steps at once. They stay in the
+    # text Tara reads, but are left out of the tracker's matching so they don't pull
+    # questions about one step towards another.
+    recap_markers: tuple[str, ...] = ()
 
     @property
     def pdf_url(self) -> str:
@@ -53,6 +57,7 @@ CHAPTERS: dict[str, Chapter] = {
                 "This is science. Teach cause and effect. Before explaining, often ask the "
                 "student to predict what will happen, then explain why."
             ),
+            recap_markers=("Let us wrap up",),
         ),
         Chapter(
             id="history-empires",

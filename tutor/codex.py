@@ -59,7 +59,6 @@ async def create_call(client: httpx.AsyncClient, offer_sdp: str, instructions: s
         "model": MODEL,
         "instructions": instructions,
         "audio": {"output": {"voice": voice}},
-        "delegation": {"type": "client"},
     }
     r = await client.post(
         CALLS_URL,
